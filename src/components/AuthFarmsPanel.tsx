@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { createFarmRecord, getFarmRecords, type FarmRecord } from "../services/integrations";
-import { supabase } from "../services/supabase";
+import { supabase, supabaseConfigurationError } from "../services/supabase";
 
 type AuthMode = "sign_in" | "sign_up";
 
@@ -161,7 +161,7 @@ export default function AuthFarmsPanel() {
 
       {!supabase ? (
         <p className="auth-notice" role="status">
-          Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env, then restart the backend dev server.
+          {supabaseConfigurationError}
         </p>
       ) : !authReady ? (
         <p className="body-copy" role="status">Checking account session…</p>
