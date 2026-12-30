@@ -1,7 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { Session } from "@supabase/supabase-js";
-import { createFarmRecord, getFarmRecords, type FarmRecord } from "../services/integrations";
-import { supabase, supabaseConfigurationError } from "../services/supabase";
+import {
+  createFarmRecord,
+  getFarmRecords,
+  getLocalSession,
+  registerLocalAccount,
+  signInLocalAccount,
+  signOutLocalAccount,
+  type FarmRecord,
+  type LocalSession,
+} from "../services/integrations";
 
 type AuthMode = "sign_in" | "sign_up";
 
@@ -10,7 +17,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function AuthFarmsPanel() {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<LocalSession | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("sign_in");
   const [email, setEmail] = useState("");
@@ -25,36 +32,28 @@ export default function AuthFarmsPanel() {
   const [farmError, setFarmError] = useState("");
 
   useEffect(() => {
-    if (!supabase) {
+    const accessToken = window.sessionStorage.getItem("farm-local-access-token");
+    if (!accessToken) {
       setAuthReady(true);
       return;
     }
 
     let active = true;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) return;
-      setSession(nextSession);
-      setFarms([]);
-      setFarmError("");
-      setAuthReady(true);
-    });
-
-    supabase.auth.getSession()
-      .then(({ data, error }) => {
+    getLocalSession(accessToken)
+      .then((user) => {
         if (!active) return;
-        if (error) setAuthError(error.message);
-        setSession(data.session);
+        setSession({ access_token: accessToken, user });
         setAuthReady(true);
       })
       .catch((error: unknown) => {
         if (!active) return;
+        window.sessionStorage.removeItem("farm-local-access-token");
         setAuthError(errorMessage(error));
         setAuthReady(true);
       });
 
     return () => {
       active = false;
-      subscription.unsubscribe();
     };
   }, []);
 
@@ -87,29 +86,20 @@ export default function AuthFarmsPanel() {
 
   const submitAuth = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!supabase) return;
 
     setAuthBusy(true);
     setAuthError("");
     setAuthMessage("");
     try {
       if (authMode === "sign_up") {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { emailRedirectTo: window.location.origin },
-        });
-        if (error) throw error;
-        if (!data.user) throw new Error("Account service returned no user.");
-        if (data.session) setAuthMessage("Account created and signed in.");
-        else setAuthMessage("If the account can be created, check your email to verify your address before signing in.");
+        const nextSession = await registerLocalAccount(email.trim(), password);
+        window.sessionStorage.setItem("farm-local-access-token", nextSession.access_token);
+        setSession(nextSession);
+        setAuthMessage("Local account created and signed in.");
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (error) throw error;
-        if (!data.session) throw new Error("Sign-in completed without an active session.");
+        const nextSession = await signInLocalAccount(email.trim(), password);
+        window.sessionStorage.setItem("farm-local-access-token", nextSession.access_token);
+        setSession(nextSession);
         setAuthMessage("Signed in successfully.");
       }
       setPassword("");
@@ -121,17 +111,19 @@ export default function AuthFarmsPanel() {
   };
 
   const signOut = async () => {
-    if (!supabase) return;
+    if (!session) return;
     setAuthBusy(true);
     setAuthError("");
     setAuthMessage("");
     try {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
+      await signOutLocalAccount(session.access_token);
       setAuthMessage("Signed out.");
     } catch (error) {
       setAuthError(errorMessage(error));
     } finally {
+      window.sessionStorage.removeItem("farm-local-access-token");
+      setSession(null);
+      setFarms([]);
       setAuthBusy(false);
     }
   };
@@ -156,14 +148,10 @@ export default function AuthFarmsPanel() {
   return (
     <section className="card auth-farm-card">
       <p className="eyebrow">ACCOUNT & FARM ACCESS</p>
-      <h2>Supabase account</h2>
-      <p className="body-copy">Sign in to access farms stored securely with your account.</p>
+      <h2>Local account</h2>
+      <p className="body-copy">Accounts and farms are stored in the local SQLite database.</p>
 
-      {!supabase ? (
-        <p className="auth-notice" role="status">
-          {supabaseConfigurationError}
-        </p>
-      ) : !authReady ? (
+      {!authReady ? (
         <p className="body-copy" role="status">Checking account session…</p>
       ) : session ? (
         <div className="auth-signed-in">
@@ -235,7 +223,7 @@ export default function AuthFarmsPanel() {
               {authBusy ? "Please wait…" : authMode === "sign_up" ? "Create account" : "Sign in"}
             </button>
           </form>
-          {authMode === "sign_up" && <p className="body-copy">Email verification is required before signing in.</p>}
+          {authMode === "sign_up" && <p className="body-copy">This local account does not send email. Use a password with at least 8 characters.</p>}
         </>
       )}
 

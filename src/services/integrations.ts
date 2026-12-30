@@ -45,9 +45,18 @@ type OpenMeteoResponse = {
 };
 
 export type BackendHealth = {
-  status: "ok" | "degraded" | "not_configured";
-  services: { database: "connected" | "unavailable" | "not_configured" };
+  status: "ok" | "degraded";
+  services: {
+    auth: "connected" | "unavailable";
+    farms: "connected" | "unavailable";
+    database: "connected" | "unavailable";
+  };
   message?: string;
+};
+
+export type LocalSession = {
+  access_token: string;
+  user: { id: string; email: string };
 };
 
 export type FarmRecord = {
@@ -228,10 +237,83 @@ export async function checkBackendHealth(): Promise<BackendHealth> {
     cache: "no-store",
   });
   const result = (await response.json().catch(() => null)) as BackendHealth | null;
-  if (!result || !result.status || !result.services?.database) {
+  const isServiceStatus = (status: unknown) =>
+    status === "connected" || status === "unavailable";
+  if (
+    !result ||
+    (result.status !== "ok" && result.status !== "degraded") ||
+    !isServiceStatus(result.services?.auth) ||
+    !isServiceStatus(result.services?.farms) ||
+    !isServiceStatus(result.services?.database)
+  ) {
     throw new Error(`Backend health check returned an invalid response (${response.status}).`);
   }
   return result;
+}
+
+async function requestAuthApi(
+  path: string,
+  body?: Record<string, string>,
+  accessToken?: string,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Accept: "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const result: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = isRecord(result) && typeof result.error === "string"
+      ? result.error
+      : `Local account service rejected the request (${response.status}).`;
+    throw new Error(message);
+  }
+  if (!isRecord(result)) throw new Error("Local account service returned an invalid response.");
+  return result;
+}
+
+function isLocalUser(value: unknown): value is LocalSession["user"] {
+  return isRecord(value) && typeof value.id === "string" && typeof value.email === "string";
+}
+
+export async function registerLocalAccount(email: string, password: string): Promise<LocalSession> {
+  const result = await requestAuthApi("/auth/register", { email, password });
+  if (typeof result.access_token !== "string" || !isLocalUser(result.user)) {
+    throw new Error("Local account service returned an invalid session.");
+  }
+  return { access_token: result.access_token, user: result.user };
+}
+
+export async function signInLocalAccount(email: string, password: string): Promise<LocalSession> {
+  const result = await requestAuthApi("/auth/login", { email, password });
+  if (typeof result.access_token !== "string" || !isLocalUser(result.user)) {
+    throw new Error("Local account service returned an invalid session.");
+  }
+  return { access_token: result.access_token, user: result.user };
+}
+
+export async function getLocalSession(accessToken: string): Promise<LocalSession["user"]> {
+  const result = await requestAuthApi("/auth/session", undefined, accessToken);
+  if (!isLocalUser(result.user)) throw new Error("Local account service returned an invalid session.");
+  return result.user;
+}
+
+export async function signOutLocalAccount(accessToken: string): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/auth/logout`, {
+    method: "POST",
+    headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) {
+    const result: unknown = await response.json().catch(() => null);
+    const message = isRecord(result) && typeof result.error === "string"
+      ? result.error
+      : `Local account service rejected sign-out (${response.status}).`;
+    throw new Error(message);
+  }
 }
 
 async function requestFarmApi(accessToken: string, method: "GET" | "POST", name?: string): Promise<FarmRecord[] | FarmRecord> {
