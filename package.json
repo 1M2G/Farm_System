@@ -4,15 +4,19 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "dev:backend": "netlify dev",
+    "dev": "node scripts/dev.mjs",
+    "dev:frontend": "vite",
+    "dev:auth": "py -3 -m backend.services.auth.app",
+    "dev:farms": "py -3 -m backend.services.farms.app",
+    "dev:gateway": "node backend/gateway/server.mjs",
+    "test:backend": "py -3 -m unittest discover -s backend\\tests -v",
+    "test:gateway": "node --test backend/gateway/server.test.mjs",
+    "test": "corepack pnpm test:backend && corepack pnpm test:gateway",
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt"
   },
   "dependencies": {
-    "@netlify/functions": "^6.0.2",
-    "@supabase/supabase-js": "^2.118.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -22,9 +26,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
-    "netlify-cli": "^27.13.0",
     "oxfmt": "^0.2.0",
-    "supabase": "^2.121.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
     "vite": "^8.0.5"
