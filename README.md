@@ -30,6 +30,10 @@ The backend uses only Python's standard library; no Python package installation 
 
 This is a mock/demo backend, not a production identity or payment system. It does not send verification email. Do not expose the local services to the public internet. Existing data from the earlier single-database prototype is not automatically migrated.
 
+## Farm operations workspace
+
+The UI captures farm enterprises, activities, issues, and plans. These workspace records are stored in the browser's local storage; they are not yet persisted by the Python farm service. Reports calculate descriptive counts and transparent rule-based watch-outs from those records and optional weather context. No trained AI/ML model is connected, and these cues are not agronomic advice. Live IoT telemetry also requires a physical gateway and is not configured in this demo.
+
 ## Test
 
 ```powershell
